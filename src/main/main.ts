@@ -189,7 +189,7 @@ app.on("window-all-closed", () => {
   app.quit();
 });
 
-const slippiProtocol = "slippi";
+const slippiProtocol = "slippi-mirror";
 
 const waitForMainWindow = async () => {
   let retryIdx = 0;
@@ -597,12 +597,35 @@ const main = async () => {
     }
   });
 
+<<<<<<< HEAD
   // Handle Slippi URI if provided
   const argURI = get(process.argv, 1);
   if (argURI) {
     handleSlippiURI(argURI);
   }
 };
+=======
+    // Register the protocol for development
+    app.setAsDefaultProtocolClient(slippiProtocol);
+
+    void createWindow();
+
+    // Handle Slippi URI if provided
+    const argURI = get(process.argv, 1);
+    if (argURI) {
+      handleSlippiURI(argURI);
+    }
+
+    app.on("activate", () => {
+      // On macOS it's common to re-create a window in the app when the
+      // dock icon is clicked and there are no other windows open.
+      if (mainWindow === null) {
+        void createWindow();
+      }
+    });
+  })
+  .catch(log.error);
+>>>>>>> f1b710f3 (replace protocol for dev reasons)
 
 // Clean up streams on app quit
 app.on("before-quit", () => {

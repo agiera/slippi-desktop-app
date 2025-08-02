@@ -441,7 +441,7 @@ const handleSlippiURIAsync = async (aUrl: string) => {
   const startFrame = startFrameParam != null ? parseInt(startFrameParam, 10) : undefined;
 
   switch (protocol) {
-    case "slippi:": {
+    case "slippi-mirror:": {
       let replayPath = myUrl.searchParams.get("path");
       if (!replayPath) {
         return;

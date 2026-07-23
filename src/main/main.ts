@@ -5,26 +5,48 @@ let pollingForNextReplay = false;
 let pollTimeout: NodeJS.Timeout | null = null;
 
 const pollForNextReplay = async () => {
-  if (!lastMirroredReplay) return;
+  if (!lastMirroredReplay) {
+    return;
+  }
   try {
     const res = await nodeFetch("https://sharlot.memes.nz/app/api/replays");
-    if (!res.ok) throw new Error(`API error: ${res.status}`);
+    if (!res.ok) {
+      throw new Error(`API error: ${res.status}`);
+    }
     const data = await res.json();
-    if (!Array.isArray(data.replays)) return;
+    if (!Array.isArray(data.replays)) {
+      return;
+    }
     // Only consider replays that are active and recent (within 30 seconds)
     const now = Date.now();
     const THIRTY_SECONDS_MS = 30 * 1000;
     const next = data.replays.find((r: any) => {
-      if (!r.game_info) return false;
-      if (r.game_info.console_name !== lastMirroredReplay!.consoleName) return false;
-      if (r.filename === lastMirroredReplay!.filename) return false;
-      if (r.game_info.error) return false;
-      if (!r.is_active_transfer) return false;
+      if (!r.game_info) {
+        return false;
+      }
+      if (r.game_info.console_name !== lastMirroredReplay!.consoleName) {
+        return false;
+      }
+      if (r.filename === lastMirroredReplay!.filename) {
+        return false;
+      }
+      if (r.game_info.error) {
+        return false;
+      }
+      if (!r.is_active_transfer) {
+        return false;
+      }
       // Check modified_time is within 5 minutes of now
-      if (!r.modified_time) return false;
-      const modTime = new Date(r.modified_time.replace(/-/g, '/')).getTime();
-      if (isNaN(modTime)) return false;
-      if (now - modTime > THIRTY_SECONDS_MS) return false;
+      if (!r.modified_time) {
+        return false;
+      }
+      const modTime = new Date(r.modified_time.replace(/-/g, "/")).getTime();
+      if (isNaN(modTime)) {
+        return false;
+      }
+      if (now - modTime > THIRTY_SECONDS_MS) {
+        return false;
+      }
       return true;
     });
     if (next) {
@@ -247,7 +269,8 @@ app.on("window-all-closed", () => {
   app.quit();
 });
 
-const slippiProtocol = "slippi-mirror";
+const slippiProtocol = "slippi";
+const slippiMirrorProtocol = "slippi-mirror";
 
 const waitForMainWindow = async () => {
   let retryIdx = 0;
@@ -276,7 +299,7 @@ const startReplayStream = async (
   url: string,
   destination: string,
   consoleName?: string,
-  replayFilename?: string
+  replayFilename?: string,
 ): Promise<void> => {
   log.info(`Starting replay stream from ${url} to ${destination}`);
 
@@ -331,11 +354,13 @@ const startReplayStream = async (
         log.info(`Game has ended, stopping stream for ${url}`);
         activeStreams.delete(destination);
         // Start polling for next replay if in mirror mode and we have info
-        if (destination.includes('mirror_') && consoleName && replayFilename) {
+        if (destination.includes("mirror_") && consoleName && replayFilename) {
           lastMirroredReplay = { filename: replayFilename, consoleName };
           if (!pollingForNextReplay) {
             pollingForNextReplay = true;
-            setTimeout(pollForNextReplay, 1000);
+            setTimeout(() => {
+              void pollForNextReplay();
+            }, 1000);
           }
         }
         return;
@@ -379,11 +404,11 @@ const startReplayStream = async (
                   log.info(`Game End detected, stopping stream for ${url}`);
                   activeStreams.delete(destination);
                   // Start polling for next replay if in mirror mode and we have info
-                  if (destination.includes('mirror_') && consoleName && replayFilename) {
+                  if (destination.includes("mirror_") && consoleName && replayFilename) {
                     lastMirroredReplay = { filename: replayFilename, consoleName };
                     if (!pollingForNextReplay) {
                       pollingForNextReplay = true;
-                      pollForNextReplay();
+                      void pollForNextReplay();
                     }
                   }
                   return;
@@ -472,7 +497,9 @@ const handleSlippiURIAsync = async (aUrl: string) => {
   const myUrl = new url.URL(aUrl, `null://null`);
   let protocol = myUrl.protocol;
   log.info(`protocol: ${myUrl.protocol}, hostname: ${myUrl.hostname}`);
-  if (myUrl.protocol !== `${slippiProtocol}:`) {
+  const supportedProtocol = myUrl.protocol === `${slippiProtocol}:` || myUrl.protocol === `${slippiMirrorProtocol}:`;
+
+  if (!supportedProtocol) {
     if (await fileExists(aUrl)) {
       log.info(`File ${aUrl} exists`);
       protocol = "file:";
@@ -496,6 +523,7 @@ const handleSlippiURIAsync = async (aUrl: string) => {
   const startFrame = startFrameParam != null ? parseInt(startFrameParam, 10) : undefined;
 
   switch (protocol) {
+    case "slippi:":
     case "slippi-mirror:": {
       let replayPath = myUrl.searchParams.get("path");
       if (!replayPath) {
@@ -506,8 +534,8 @@ const handleSlippiURIAsync = async (aUrl: string) => {
       const isMirror = mirrorParam === "true" || mirrorParam === "1";
 
       // Extract console name from query parameter if present
-      let consoleName: string | undefined = myUrl.searchParams.get("console") || undefined;
-      let replayFilename: string | undefined = path.basename(replayPath);
+      const consoleName: string | undefined = myUrl.searchParams.get("console") || undefined;
+      const replayFilename: string | undefined = path.basename(replayPath);
 
       log.info(`Mirror mode requested: ${isMirror}`);
       if (consoleName) {
@@ -617,7 +645,9 @@ const playReplayAndShowStats = async (filePath: string, mirror = false, startFra
         stopReplayStream(filePath);
         stopPollingForNextReplay();
         // Unsubscribe from future events
-        if (subscription) subscription.unsubscribe();
+        if (subscription) {
+          subscription.unsubscribe();
+        }
       }
     };
     subscription = dolphinManager.events.subscribe(stopStreamingOnDolphinClose);
@@ -650,6 +680,7 @@ const main = async () => {
 
   if (isDevelopment) {
     app.setAsDefaultProtocolClient(slippiProtocol);
+    app.setAsDefaultProtocolClient(slippiMirrorProtocol);
   }
 
   await appUpdater.verifyPendingUpdate();

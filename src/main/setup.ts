@@ -123,41 +123,53 @@ export default function setupMainIpc({
     return { success: true };
   });
 
-  // check for updates
-  autoUpdater.on("update-available", (info: UpdateInfo) => {
-    ipc_launcherUpdateFoundEvent.main!.trigger({ version: info.version }).catch(log.warn);
-  });
+  if (!flags.disableLauncherUpdates) {
+    // check for updates
+    autoUpdater.on("update-available", (info: UpdateInfo) => {
+      ipc_launcherUpdateFoundEvent.main!.trigger({ version: info.version }).catch(log.warn);
+    });
 
-  autoUpdater.on("download-progress", async (progress: ProgressInfo) => {
-    if (progress.total !== 0) {
-      ipc_launcherUpdateDownloadingEvent
-        .main!.trigger({
-          progressPercent: progress.percent,
-        })
-        .catch(log.warn);
-    }
-  });
+    autoUpdater.on("download-progress", async (progress: ProgressInfo) => {
+      if (progress.total !== 0) {
+        ipc_launcherUpdateDownloadingEvent
+          .main!.trigger({
+            progressPercent: progress.percent,
+          })
+          .catch(log.warn);
+      }
+    });
 
-  autoUpdater.on("update-downloaded", (info: UpdateInfo) => {
-    settingsManager.updateSetting("pendingUpdateVersion", info.version).catch(log.error);
-    ipc_launcherUpdateReadyEvent.main!.trigger({}).catch(log.warn);
-  });
+    autoUpdater.on("update-downloaded", () => {
+      settingsManager.updateSetting("pendingUpdateVersion", autoUpdater.currentVersion.version).catch(log.error);
+      ipc_launcherUpdateReadyEvent.main!.trigger({}).catch(log.warn);
+    });
 
-  ipc_installUpdate.main!.handle(async () => {
-    try {
-      log.info("Installing update via quitAndInstall");
-      await appUpdater.quitAndInstall();
+    ipc_installUpdate.main!.handle(async () => {
+      try {
+        log.info("Installing update via quitAndInstall");
+        await appUpdater.quitAndInstall();
+        return { success: true };
+      } catch (err) {
+        log.error("Failed to install update:", err);
+        return { success: false, error: err instanceof Error ? err.message : String(err) };
+      }
+    });
+
+    ipc_checkForUpdate.main!.handle(async () => {
+      const result = await autoUpdater.checkForUpdatesAndNotify();
+      return { updateAvailable: result != null };
+    });
+  } else {
+    ipc_installUpdate.main!.handle(async () => {
+      log.info("Ignoring install update request because launcher updates are disabled.");
       return { success: true };
-    } catch (err) {
-      log.error("Failed to install update:", err);
-      return { success: false, error: err instanceof Error ? err.message : String(err) };
-    }
-  });
+    });
 
-  ipc_checkForUpdate.main!.handle(async () => {
-    const result = await autoUpdater.checkForUpdatesAndNotify();
-    return { updateAvailable: result != null };
-  });
+    ipc_checkForUpdate.main!.handle(async () => {
+      log.info("Ignoring update check because launcher updates are disabled.");
+      return { success: true };
+    });
+  }
 
   ipc_getLatestGitHubReleaseVersion.main!.handle(async ({ owner, repo }) => {
     const release = await getLatestRelease(owner, repo);

@@ -2,6 +2,7 @@ import { ApolloClient, ApolloLink, gql, HttpLink, InMemoryCache } from "@apollo/
 import { onError } from "@apollo/client/link/error";
 import { RetryLink } from "@apollo/client/link/retry";
 import { appVersion } from "@common/constants";
+import { net } from "electron";
 import electronLog from "electron-log";
 import type { GraphQLFormattedError } from "graphql";
 
@@ -18,8 +19,14 @@ export type DolphinVersionResponse = {
 
 const log = electronLog.scope("dolphin/fetchLatestVersion");
 const isDevelopment = process.env.NODE_ENV !== "production";
+const runtimeFetch: typeof fetch = (input, init) => {
+  if (typeof globalThis.fetch === "function") {
+    return globalThis.fetch(input, init);
+  }
+  return net.fetch(input, init);
+};
 
-const httpLink = new HttpLink({ uri: process.env.SLIPPI_GRAPHQL_ENDPOINT, fetch });
+const httpLink = new HttpLink({ uri: process.env.SLIPPI_GRAPHQL_ENDPOINT, fetch: runtimeFetch });
 const retryLink = new RetryLink({
   delay: {
     initial: 300,
